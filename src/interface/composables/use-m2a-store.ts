@@ -49,7 +49,7 @@ export const useM2aStore = () => ({
             const nodeId = item[junctionPrimaryKeyField];
             const blockState = {
                 nodeId,
-                field: null,
+                field: state.value.find((i) => i.nodeId === nodeId)?.field ?? null, // vox.9: keep the owner
                 currentItem: true,
                 new: false,
                 active: true,

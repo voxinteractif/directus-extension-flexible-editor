@@ -15,6 +15,68 @@ through the Directus extension runtime.
 
 ## Patches
 
+### vox.9 — A component keeps its owner when its row's list is initialised again
+
+**Symptom.** When a row with two or more editor fields (a label and a help,
+for example) is on screen next to another saved row (core's translations
+split view, a nested drawer), the first keystroke in one editor gives its link
+or component a **new junction id**; the old junction row is saved too,
+referenced by nothing. Removing such a component later leaves its row behind,
+and a cut between two editors of the row becomes a copy (or the save is
+refused: « ID: Value has to be unique »). Rows with one editor field are not
+affected. Also in upstream `v1.9.0` (the store is identical there).
+
+**Mechanism** (proven by tracing, 2026-11-24):
+
+- The store (`use-m2a-store.ts`) keeps ONE « last initialised list » marker
+  for the whole tab. Each editor runs `initFetchedItems` when its OWN fetch
+  answers; if the list differs from the marker, `init` replaces every item of
+  the list with a fresh entry whose owner (`field`) is `null`, and only the
+  calling editor claims back the items of its own document.
+- In the split view the fetches answer by field position (fr label, en label,
+  fr help, en help). The en label flips the marker, so the fr help initialises
+  the fr list again and wipes the fr label's claim.
+- On the next edit, `syncInsertedNodes` sees an active component « from a
+  different editor », treats it like a paste and calls `duplicateItem`;
+  `deactivateUnusedItems` skips the old one (« another editor's »), so it
+  stays in the relation.
+
+**Change.** In `init`, an item the store already holds keeps its `field`
+instead of being reset to `null`. One line.
+
+**Deliberately unchanged:** everything else `init` resets (`edits`, `new`,
+`active`, `currentItem`, `item`); the paste logic (a copy from another field
+or row is still a new component; a cut still moves it); the store is still
+shared by every editor of the tab (upstream's « Stage 2 » TODOs). Known left:
+a list is still initialised again when another row's list came in between,
+so a component's pending drawer edit is forgotten if the block is collapsed
+and expanded after another block was opened and the component is then cut
+and pasted or copied (see the tests' notes below).
+
+**Tests.** The repo's first tests: `npm test` (Node's built-in runner, no
+dependency) runs `test/*.test.mjs` against the REAL `use-m2a-store.ts` and
+`use-sync-relation-nodes.ts`, with a fake editor document and a fake relation
+(`test/harness.mjs`). `test/hooks.mjs` is the only workaround needed to load
+the TypeScript sources in Node 22: `lodash` → `lodash-es`, extensionless
+relative imports → `.ts`, a stub for `@tiptap/pm/model` (two types imported
+without `import type`), and a `?fresh=N` query so each test gets its own
+store. `FE_STORE=<path to another use-m2a-store.ts> npm test` runs the cases
+on another copy: on the vox.8 store every « interleaved » case fails and every
+« grouped » case passes.
+
+**Verified** on the local kit (Directus `11.17.2-vox.8`, 2026-11-24), real
+input events, stored data read after each save: part A's whole matrix (15
+cases, 3 runs each from a fresh load) with no orphan or re-created component;
+the cut between two editors keeps its id and the copy into the other row is a
+second component, save accepted. With part A's tracing on top of the fix, the
+failing order (labels first, then helps) still happens and the re-initialised
+items keep their owners. The vox.8 checks (V1–V9), the relational spike's
+remount and removal scenarios, and M2 / M15 as a « Client - Content » user
+pass. Not shipped (tried, store-level): remembering the last list per row. It
+keeps a pending drawer edit across a collapse and expand, but it also keeps an
+edit the person discarded by leaving the item and saves it on the next cut and
+paste.
+
 ### vox.8 — An editor claims its document's components when it is created
 
 **Symptom.** A link or component inserted in an editor whose row is not saved
