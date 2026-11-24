@@ -15,6 +15,64 @@ through the Directus extension runtime.
 
 ## Patches
 
+### vox.8 — An editor claims its document's components when it is created
+
+**Symptom.** A link or component inserted in an editor whose row is not saved
+yet (a new block, a new translation row) is **duplicated** when the editor is
+closed and opened again (a collapsed and re-expanded block, a drawer, a tab)
+and the text is then edited. The document points at the copy; the original
+junction row is saved too and referenced by nothing.
+
+**Mechanism** (upstream code, unchanged up to upstream `v1.9.0`):
+
+- Every mounted editor gets a new random id (`interface.vue`,
+  `uniqueEditorField = ref(uuidv4())`), since upstream `0897efa`
+  (2025-01-05, « use UUID instead of field name for editor field », after
+  upstream issue #59).
+- The component store (`use-m2a-store.ts`) is global to the tab; each item
+  remembers the editor that owns it (`field`).
+- The only place an editor took ownership of the components in its document
+  was `initFetchedItems` → `setEditorFields`, which runs when the relation's
+  fetched list changes. For a row that is not saved (`primaryKey` `+`) that
+  list is set to `[]` synchronously during setup, before the watcher exists,
+  so it never runs: the components keep the previous mount's id.
+- On the next edit `syncInsertedNodes` sees an active component « from a
+  different editor », treats it like a paste from another field and calls
+  `duplicateItem`.
+
+**Change.** `use-sync-relation-nodes.ts`, `resetRelationNodes()` (called on
+`onCreate` and when the value is replaced from outside) now also calls
+`m2aStore.setEditorFields(editorNodeIds, editorField)`, so a new mount owns the
+components its own document references. One added line.
+
+**Deliberately unchanged:** pasting a component from another field or the
+other language still makes a copy (those ids are not in the pasting editor's
+document when it is created); cut and paste inside one editor still moves it;
+two languages side by side keep their own components (upstream #59); an
+editor still never removes a component it does not own. The store is still
+global (upstream's « Stage 2 » TODOs).
+
+**Known edge:** if two mounted editors' documents contain the same component
+id (only possible with already-broken data, such as a copied item), the
+editor created last now owns it.
+
+**Verified** on the local kit (Directus `11.17.2-vox.8`, 2026-11-24), stored
+data read through the API after each save:
+
+- Before (vox.7): a link in a new block's content, block collapsed and
+  expanded, one character typed, saved → 2 junction rows, the document
+  pointing at the second. Same on the form builder's success message of a new
+  translation row, and with a block component (Component Heading). A block
+  whose translation row was already saved did not duplicate (its relation
+  fetch claims the components after mount).
+- After (vox.8): one row per component in all of those cases; a saved link
+  unchanged; two languages side by side keep their own rows; copy + paste in
+  the same editor and into the other language make independent copies; cut +
+  paste keeps the same id (new and saved link); undo + redo leaves one row;
+  deleting a link removes its junction row; same result for a non-admin
+  editor (« Client - Content » + « Client - App Access »). No new console
+  message from the editor.
+
 ### vox.7 — Add the missing Underline mark
 
 Upstream ships every other inline mark (bold, italic, strike, code, subscript,
