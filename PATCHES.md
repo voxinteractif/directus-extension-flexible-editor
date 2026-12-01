@@ -15,6 +15,126 @@ through the Directus extension runtime.
 
 ## Patches
 
+### vox.9 — A component keeps its owner when its row's list is initialised again
+
+**Symptom.** When a row with two or more editor fields (a label and a help,
+for example) is on screen next to another saved row (core's translations
+split view, a nested drawer), the first keystroke in one editor gives its link
+or component a **new junction id**; the old junction row is saved too,
+referenced by nothing. Removing such a component later leaves its row behind,
+and a cut between two editors of the row becomes a copy (or the save is
+refused: « ID: Value has to be unique »). Rows with one editor field are not
+affected. Also in upstream `v1.9.0` (the store is identical there).
+
+**Mechanism** (proven by tracing, 2026-11-24):
+
+- The store (`use-m2a-store.ts`) keeps ONE « last initialised list » marker
+  for the whole tab. Each editor runs `initFetchedItems` when its OWN fetch
+  answers; if the list differs from the marker, `init` replaces every item of
+  the list with a fresh entry whose owner (`field`) is `null`, and only the
+  calling editor claims back the items of its own document.
+- In the split view the fetches answer by field position (fr label, en label,
+  fr help, en help). The en label flips the marker, so the fr help initialises
+  the fr list again and wipes the fr label's claim.
+- On the next edit, `syncInsertedNodes` sees an active component « from a
+  different editor », treats it like a paste and calls `duplicateItem`;
+  `deactivateUnusedItems` skips the old one (« another editor's »), so it
+  stays in the relation.
+
+**Change.** In `init`, an item the store already holds keeps its `field`
+instead of being reset to `null`. One line.
+
+**Deliberately unchanged:** everything else `init` resets (`edits`, `new`,
+`active`, `currentItem`, `item`); the paste logic (a copy from another field
+or row is still a new component; a cut still moves it); the store is still
+shared by every editor of the tab (upstream's « Stage 2 » TODOs). Known left:
+a list is still initialised again when another row's list came in between,
+so a component's pending drawer edit is forgotten if the block is collapsed
+and expanded after another block was opened and the component is then cut
+and pasted or copied (see the tests' notes below).
+
+**Tests.** The repo's first tests: `npm test` (Node's built-in runner, no
+dependency) runs `test/*.test.mjs` against the REAL `use-m2a-store.ts` and
+`use-sync-relation-nodes.ts`, with a fake editor document and a fake relation
+(`test/harness.mjs`). `test/hooks.mjs` is the only workaround needed to load
+the TypeScript sources in Node 22: `lodash` → `lodash-es`, extensionless
+relative imports → `.ts`, a stub for `@tiptap/pm/model` (two types imported
+without `import type`), and a `?fresh=N` query so each test gets its own
+store. `FE_STORE=<path to another use-m2a-store.ts> npm test` runs the cases
+on another copy: on the vox.8 store every « interleaved » case fails and every
+« grouped » case passes.
+
+**Verified** on the local kit (Directus `11.17.2-vox.8`, 2026-11-24), real
+input events, stored data read after each save: part A's whole matrix (15
+cases, 3 runs each from a fresh load) with no orphan or re-created component;
+the cut between two editors keeps its id and the copy into the other row is a
+second component, save accepted. With part A's tracing on top of the fix, the
+failing order (labels first, then helps) still happens and the re-initialised
+items keep their owners. The vox.8 checks (V1–V9), the relational spike's
+remount and removal scenarios, and M2 / M15 as a « Client - Content » user
+pass. Not shipped (tried, store-level): remembering the last list per row. It
+keeps a pending drawer edit across a collapse and expand, but it also keeps an
+edit the person discarded by leaving the item and saves it on the next cut and
+paste.
+
+### vox.8 — An editor claims its document's components when it is created
+
+**Symptom.** A link or component inserted in an editor whose row is not saved
+yet (a new block, a new translation row) is **duplicated** when the editor is
+closed and opened again (a collapsed and re-expanded block, a drawer, a tab)
+and the text is then edited. The document points at the copy; the original
+junction row is saved too and referenced by nothing.
+
+**Mechanism** (upstream code, unchanged up to upstream `v1.9.0`):
+
+- Every mounted editor gets a new random id (`interface.vue`,
+  `uniqueEditorField = ref(uuidv4())`), since upstream `0897efa`
+  (2025-01-05, « use UUID instead of field name for editor field », after
+  upstream issue #59).
+- The component store (`use-m2a-store.ts`) is global to the tab; each item
+  remembers the editor that owns it (`field`).
+- The only place an editor took ownership of the components in its document
+  was `initFetchedItems` → `setEditorFields`, which runs when the relation's
+  fetched list changes. For a row that is not saved (`primaryKey` `+`) that
+  list is set to `[]` synchronously during setup, before the watcher exists,
+  so it never runs: the components keep the previous mount's id.
+- On the next edit `syncInsertedNodes` sees an active component « from a
+  different editor », treats it like a paste from another field and calls
+  `duplicateItem`.
+
+**Change.** `use-sync-relation-nodes.ts`, `resetRelationNodes()` (called on
+`onCreate` and when the value is replaced from outside) now also calls
+`m2aStore.setEditorFields(editorNodeIds, editorField)`, so a new mount owns the
+components its own document references. One added line.
+
+**Deliberately unchanged:** pasting a component from another field or the
+other language still makes a copy (those ids are not in the pasting editor's
+document when it is created); cut and paste inside one editor still moves it;
+two languages side by side keep their own components (upstream #59); an
+editor still never removes a component it does not own. The store is still
+global (upstream's « Stage 2 » TODOs).
+
+**Known edge:** if two mounted editors' documents contain the same component
+id (only possible with already-broken data, such as a copied item), the
+editor created last now owns it.
+
+**Verified** on the local kit (Directus `11.17.2-vox.8`, 2026-11-24), stored
+data read through the API after each save:
+
+- Before (vox.7): a link in a new block's content, block collapsed and
+  expanded, one character typed, saved → 2 junction rows, the document
+  pointing at the second. Same on the form builder's success message of a new
+  translation row, and with a block component (Component Heading). A block
+  whose translation row was already saved did not duplicate (its relation
+  fetch claims the components after mount).
+- After (vox.8): one row per component in all of those cases; a saved link
+  unchanged; two languages side by side keep their own rows; copy + paste in
+  the same editor and into the other language make independent copies; cut +
+  paste keeps the same id (new and saved link); undo + redo leaves one row;
+  deleting a link removes its junction row; same result for a non-admin
+  editor (« Client - Content » + « Client - App Access »). No new console
+  message from the editor.
+
 ### vox.7 — Add the missing Underline mark
 
 Upstream ships every other inline mark (bold, italic, strike, code, subscript,

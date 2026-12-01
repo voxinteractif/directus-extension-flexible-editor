@@ -1,6 +1,6 @@
 {
     "name": "@voxinteractif/directus-extension-flexible-editor",
-    "version": "1.8.4-vox.7",
+    "version": "1.8.4-vox.9",
     "description": "A rich text editor (WYSIWYG) with JSON output that allows the integration of M2A relations to make it extremely flexible. (Vox Interactif fork of formfcw/directus-extension-flexible-editor \u2014 see PATCHES.md)",
     "license": "GPL-3.0",
     "author": {
@@ -64,7 +64,8 @@
         "build": "directus-extension build",
         "dev": "directus-extension build -w --no-minify",
         "link": "directus-extension link",
-        "add": "directus-extension add"
+        "add": "directus-extension add",
+        "test": "node --test 'test/*.test.mjs'"
     },
     "devDependencies": {
         "@directus/extensions-sdk": "^12.0.1",

@@ -41,6 +41,7 @@ export function useSyncRelationNodes({
                 ({ nodeId }) => nodeId
             );
             m2aStore.reset(editorNodeIds, editorField);
+            m2aStore.setEditorFields(editorNodeIds, editorField); // vox.8
         },
         initFetchedItems,
         syncRelationNodes() {
