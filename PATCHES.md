@@ -15,6 +15,29 @@ through the Directus extension runtime.
 
 ## Patches
 
+### vox.10 — A component's drag handle no longer drags the list item around the editor
+
+**Symptom.** In an editor shown inside a sortable list item (the Vox bundle's
+`inline-filtered-m2a` / `inline-m2a` blocks, its other inline lists, core's
+`list`), pressing a link or component's ═ handle drags the WHOLE list item
+(Sortable's ghost on the block), and the component does not move in the text.
+Reported on Carbeau (« Numéros précédents », 2026-12-14).
+
+**Mechanism.** Those lists use vuedraggable with `handle: '.drag-handle'`.
+Sortable 1.14 accepts a press when `closest(target, '.drag-handle', list)` finds
+an element, at any depth inside the list, so the node view's icon
+(`class="drag-handle"`) counted as the list's handle, and Sortable then dragged
+the list's direct child that contains it.
+
+**Fix.** `src/interface/tools/relation-block/NodeView.vue`: the icon's class is
+`fe-drag-handle` (and its styles). `data-drag-handle`, which Tiptap reads for
+the node's own drag, is unchanged. No schema or content change.
+
+**Checked** on the local 2.0 kit (2026-12-14) with a real mouse drag through
+Chrome's native drag: before, the press marked the block `sortable-chosen` and
+the chip stayed put; after, the block list did not react, the chip moved after
+the third one, and the block's own handle still picked the block.
+
 ### vox.9 — A component keeps its owner when its row's list is initialised again
 
 **Symptom.** When a row with two or more editor fields (a label and a help,

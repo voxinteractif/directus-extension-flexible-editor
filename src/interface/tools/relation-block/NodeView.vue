@@ -12,9 +12,15 @@
             class="v-list-item link block clickable"
             :class="{ selected: selected && editor.isFocused }"
         >
+            <!--
+                Not `drag-handle`: the Studio's sortable lists (core and Vox inline interfaces) use
+                `handle: '.drag-handle'`, and Sortable matches the closest such element anywhere inside
+                its list, so an editor shown inside a list item would start a drag of the whole item.
+                `data-drag-handle` is what Tiptap reads for the node's own drag.
+            -->
             <v-icon
                 data-drag-handle
-                class="drag-handle"
+                class="fe-drag-handle"
                 name="drag_handle"
                 draggable="true"
                 left
@@ -169,15 +175,15 @@
         transition: border-color var(--fast) var(--transition);
     }
 
-    .v-list-item.block :slotted(.drag-handle) {
+    .v-list-item.block :slotted(.fe-drag-handle) {
         cursor: grab;
     }
 
-    .v-list-item.block :slotted(.drag-handle):hover {
+    .v-list-item.block :slotted(.fe-drag-handle):hover {
         color: var(--theme--foreground, var(--foreground-normal));
     }
 
-    .v-list-item.block :slotted(.drag-handle:active) {
+    .v-list-item.block :slotted(.fe-drag-handle:active) {
         cursor: grabbing;
     }
 
@@ -223,16 +229,16 @@
         margin-right: 1ch;
     }
 
-    .drag-handle {
+    .fe-drag-handle {
         cursor: move;
         cursor: grab;
     }
 
-    .drag-handle:hover {
+    .fe-drag-handle:hover {
         color: var(--v-icon-color-hover);
     }
 
-    .drag-handle:active {
+    .fe-drag-handle:active {
         cursor: grabbing;
     }
 
